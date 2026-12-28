@@ -57,10 +57,10 @@ struct Skin {
     let name: String
     let color: UIColor
     let price: Int
-    static let all = [Skin(name: "коралл", color: rgb(0xFF5E78), price: 0),
-                      Skin(name: "лазурь", color: rgb(0x2FD8FF), price: 50),
-                      Skin(name: "лайм", color: rgb(0xA6F24B), price: 150),
-                      Skin(name: "золото", color: rgb(0xFFC531), price: 400)]
+    static let all = [Skin(name: "сталь", color: rgb(0xAEB5B5), price: 0),
+                      Skin(name: "графит", color: rgb(0x555A5B), price: 50),
+                      Skin(name: "керамика", color: rgb(0xD2CCC0), price: 150),
+                      Skin(name: "бронза", color: rgb(0x8B7660), price: 400)]
 }
 
 /// Real results only: everything starts at zero.

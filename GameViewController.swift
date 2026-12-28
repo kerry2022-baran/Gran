@@ -13,8 +13,8 @@ final class GameViewController: UIViewController {
     private var shownBiome = -1
     private var swiped = false
     private var built = false
-    private let warm = [rgb(0xFF5E78), rgb(0xFF9D4D)]
-    private let cool = [rgb(0x6A5BFF), rgb(0x2FC8FF)]
+    private let warm = [rgb(0x777B7B), rgb(0xB8B8B0)]
+    private let cool = [rgb(0x343838), rgb(0x666A68)]
 
     override var preferredStatusBarStyle: UIStatusBarStyle { return .lightContent }
 
