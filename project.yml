@@ -1,0 +1,32 @@
+name: Gran
+options:
+  deploymentTarget:
+    iOS: "12.0"
+targets:
+  Gran:
+    type: application
+    platform: iOS
+    sources:
+      - AppDelegate.swift
+      - GameViewController.swift
+      - Theme.swift
+      - World.swift
+      - Onest-Bold.ttf
+      - Onest-Medium.ttf
+      - Onest-Regular.ttf
+      - Icon60@2x.png
+      - Icon60@3x.png
+      - LaunchScreen.storyboard
+      - OFL.txt
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.gran
+        INFOPLIST_FILE: Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+schemes:
+  Gran:
+    build:
+      targets:
+        Gran: all

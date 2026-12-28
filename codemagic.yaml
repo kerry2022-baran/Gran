@@ -1,0 +1,25 @@
+workflows:
+  gran-unsigned:
+    name: Gran unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: 16.4
+    scripts:
+      - name: Generate Xcode project
+        script: |
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Build for device without signing
+        script: |
+          xcodebuild -project Gran.xcodeproj -scheme Gran \
+            -configuration Release -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Package IPA
+        script: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Gran.app Payload/
+          zip -qr Gran.ipa Payload
+    artifacts:
+      - Gran.ipa
