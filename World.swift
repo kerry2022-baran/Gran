@@ -1,11 +1,106 @@
+import UIKit
+import CoreGraphics
+import CoreFoundation
 import SceneKit
 
 enum Kind { case low, high, block, gem, shield, magnet }
 
-private func material(_ color: UIColor, glow: Bool = false) -> SCNMaterial {
+/// Small deterministic tiled maps keep the scene detailed without shipping large textures.
+private enum SurfaceMaps {
+    static let asphalt = make(seed: 17, contrast: 0.12)
+    static let architecture = make(seed: 41, contrast: 0.09)
+    static let sphere = make(seed: 73, contrast: 0.045)
+    static let normal = makeNormal()
+
+    private static func hash(_ x: Int, _ y: Int, _ seed: Int) -> CGFloat {
+        var value = UInt32(truncatingIfNeeded: x &* 374761393 &+ y &* 668265263 &+ seed &* 1442695041)
+        value = (value ^ (value >> 13)) &* 1274126177
+        value ^= value >> 16
+        return CGFloat(value & 255) / 255
+    }
+
+    private static func noise(_ x: Int, _ y: Int, _ seed: Int, cell: Int = 1) -> CGFloat {
+        // Periodic value noise makes the 128-pixel map wrap without a hard edge.
+        let px = (x % 128 + 128) % 128
+        let py = (y % 128 + 128) % 128
+        let count = 128 / cell
+        let gx = px / cell, gy = py / cell
+        let fx = CGFloat(px % cell) / CGFloat(cell)
+        let fy = CGFloat(py % cell) / CGFloat(cell)
+        let sx = fx * fx * (3 - 2 * fx)
+        let sy = fy * fy * (3 - 2 * fy)
+        let top = hash(gx, gy, seed) * (1 - sx) + hash((gx + 1) % count, gy, seed) * sx
+        let bottom = hash(gx, (gy + 1) % count, seed) * (1 - sx) + hash((gx + 1) % count, (gy + 1) % count, seed) * sx
+        return top * (1 - sy) + bottom * sy
+    }
+
+    private static func make(seed: Int, contrast: CGFloat) -> UIImage {
+        let size = 128
+        var pixels = [UInt8](repeating: 255, count: size * size * 4)
+        for y in 0..<size {
+            for x in 0..<size {
+                let broad = noise(x, y, seed, cell: 16)
+                let grain = noise(x, y, seed + 29)
+                let value = max(0, min(255, Int((0.79 + (broad - 0.5) * contrast + (grain - 0.5) * contrast * 0.42) * 255)))
+                let offset = (y * size + x) * 4
+                pixels[offset] = UInt8(value)
+                pixels[offset + 1] = UInt8(value)
+                pixels[offset + 2] = UInt8(value)
+                pixels[offset + 3] = 255
+            }
+        }
+        let data = Data(pixels) as CFData
+        guard let provider = CGDataProvider(data: data),
+              let image = CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32,
+                                  bytesPerRow: size * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+                                  provider: provider, decode: nil, shouldInterpolate: true,
+                                  intent: .defaultIntent) else { fatalError("could not create surface texture") }
+        return UIImage(cgImage: image)
+    }
+
+    private static func makeNormal() -> UIImage {
+        let size = 128
+        var pixels = [UInt8](repeating: 255, count: size * size * 4)
+        for y in 0..<size {
+            for x in 0..<size {
+                let dx = noise(x + 1, y, 101, cell: 4) - noise(x - 1, y, 101, cell: 4)
+                let dy = noise(x, y + 1, 101, cell: 4) - noise(x, y - 1, 101, cell: 4)
+                let nx = max(0, min(255, Int((0.5 - dx * 0.55) * 255)))
+                let ny = max(0, min(255, Int((0.5 - dy * 0.55) * 255)))
+                let offset = (y * size + x) * 4
+                pixels[offset] = UInt8(nx)
+                pixels[offset + 1] = UInt8(ny)
+                pixels[offset + 2] = 255
+                pixels[offset + 3] = 255
+            }
+        }
+        let data = Data(pixels) as CFData
+        guard let provider = CGDataProvider(data: data),
+              let image = CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32,
+                                  bytesPerRow: size * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+                                  provider: provider, decode: nil, shouldInterpolate: true,
+                                  intent: .defaultIntent) else { fatalError("could not create normal map") }
+        return UIImage(cgImage: image)
+    }
+}
+
+private func material(_ color: UIColor, glow: Bool = false, texture: UIImage? = nil,
+                      roughness: CGFloat = 0.55, metalness: CGFloat = 0.08) -> SCNMaterial {
     let m = SCNMaterial()
-    m.diffuse.contents = color
-    m.lightingModel = glow ? .constant : .lambert
+    m.diffuse.contents = texture ?? color
+    m.lightingModel = glow ? .constant : .physicallyBased
+    m.roughness.contents = roughness
+    m.metalness.contents = metalness
+    if texture != nil {
+        m.multiply.contents = color
+        m.diffuse.wrapS = .repeat
+        m.diffuse.wrapT = .repeat
+        m.normal.contents = SurfaceMaps.normal
+        m.normal.wrapS = .repeat
+        m.normal.wrapT = .repeat
+    }
     return m
 }
 
@@ -21,8 +116,9 @@ final class World {
     let scene = SCNScene()
     let camera = SCNNode()
     private let ball = SCNNode()
-    private let core = material(.red)
-    private let ground = material(.black), tower = material(.purple)
+    private let core = material(.red, texture: SurfaceMaps.sphere, roughness: 0.2, metalness: 0.38)
+    private let ground = material(.black, texture: SurfaceMaps.asphalt, roughness: 0.92, metalness: 0.02)
+    private let tower = material(.purple, texture: SurfaceMaps.architecture, roughness: 0.42, metalness: 0.16)
     private let neon = material(.white, glow: true), danger = material(.red, glow: true)
     private var items: [(node: SCNNode, kind: Kind)] = []
     private var decor: [SCNNode] = []
@@ -49,14 +145,23 @@ final class World {
         lens.zFar = 90
         camera.camera = lens
         scene.rootNode.addChildNode(camera)
-        for (type, power) in [(SCNLight.LightType.ambient, CGFloat(550)), (.directional, 800)] {
+        for (type, power) in [(SCNLight.LightType.ambient, CGFloat(330)), (.directional, 1050)] {
             let node = SCNNode()
             node.light = SCNLight()
             node.light?.type = type
             node.light?.intensity = power
+            if type == .directional {
+                node.light?.castsShadow = true
+                node.light?.shadowMode = .forward
+                node.light?.shadowMapSize = CGSize(width: 256, height: 256)
+                node.light?.shadowSampleCount = 2
+                node.light?.shadowRadius = 5
+                node.light?.shadowColor = UIColor(white: 0.04, alpha: 0.42)
+            }
             node.eulerAngles = SCNVector3(Float(-0.9), 0.5, 0)
             scene.rootNode.addChildNode(node)
         }
+        scene.lightingEnvironment.intensity = 0.65
         scene.fogStartDistance = 22
         scene.fogEndDistance = 62
 
@@ -104,8 +209,8 @@ final class World {
         let b = World.biomes[index]
         SCNTransaction.begin()
         SCNTransaction.animationDuration = duration
-        ground.diffuse.contents = b.ground
-        tower.diffuse.contents = b.tower
+        ground.multiply.contents = b.ground
+        tower.multiply.contents = b.tower
         neon.diffuse.contents = b.neon
         danger.diffuse.contents = b.danger
         scene.fogColor = b.sky[1]
@@ -117,8 +222,9 @@ final class World {
         items = []
         distance = 0; gems = 0; lane = 0; height = 0; rise = 0; slide = 0; safe = 0
         nextRow = 20; shield = false; magnetTime = 0; running = false
-        core.diffuse.contents = Skin.all[Save.int("skin")].color
-        core.emission.contents = Skin.all[Save.int("skin")].color.withAlphaComponent(0.35)
+        let skinIndex = max(0, min(Skin.all.count - 1, Save.int("skin")))
+        core.multiply.contents = Skin.all[skinIndex].color
+        core.emission.contents = Skin.all[skinIndex].color.withAlphaComponent(0.16)
         ball.isHidden = false
         ball.scale = SCNVector3(1, 1, 1)
         ball.position = SCNVector3(0, 0.4, 0)
